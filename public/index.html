@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Community — Chat & Voice</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg-rail: #1e1f22;
+      --bg-sidebar: #2b2d31;
+      --bg-chat: #313338;
+      --bg-input: #383a40;
+      --bg-hover: #35373c;
+      --bg-active: #404249;
+      --bg-panel: #232428;
+      --text-main: #f2f3f5;
+      --text-muted: #949ba4;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --green: #23a55a;
+      --red: #da373c;
+      --yellow: #f0b232;
+      --border: rgba(255,255,255,0.06);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg-rail); color: var(--text-main); height: 100vh; overflow: hidden; }
+    button { cursor: pointer; border: none; background: none; color: inherit; font: inherit; }
+    input, textarea, select { font: inherit; color: var(--text-main); background: #1e1f22; border: 1px solid #3f4147; border-radius: 6px; padding: 8px 10px; outline: none; }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    ::-webkit-scrollbar { width: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1a1b1e; border-radius: 4px; }
+
+    /* Layout */
+    #app { display: flex; height: 100vh; width: 100vw; }
+    .server-rail { width: 72px; background: var(--bg-rail); display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 10px; flex-shrink: 0; border-right: 1px solid var(--border); }
+    .server-icon-wrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+    .server-pill { position: absolute; left: 0; width: 4px; height: 38px; background: #fff; border-radius: 0 4px 4px 0; }
+    .server-icon { width: 48px; height: 48px; border-radius: 16px; background: linear-gradient(135deg, #5865f2, #9b59b6); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 17px; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.35); }
+    .rail-divider { width: 32px; height: 2px; background: #35363c; border-radius: 2px; }
+    .rail-note { font-size: 10px; color: var(--text-muted); text-align: center; padding: 0 6px; line-height: 1.3; }
+
+    /* Channel Sidebar */
+    .channel-sidebar { width: 250px; background: var(--bg-sidebar); display: flex; flex-direction: column; flex-shrink: 0; }
+    .server-header { height: 48px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); font-weight: 700; font-size: 15px; }
+    .header-actions { display: flex; gap: 6px; }
+    .icon-btn { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: 0.15s; font-size: 14px; }
+    .icon-btn:hover { background: var(--bg-active); color: var(--text-main); }
+
+    .channels-scroll { flex: 1; overflow-y: auto; padding: 10px 8px; }
+    .cat-title { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 8px 4px; display: flex; justify-content: space-between; align-items: center; }
+    .channel-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; color: var(--text-muted); font-size: 14px; font-weight: 500; margin-bottom: 2px; cursor: pointer; }
+    .channel-item:hover { background: var(--bg-hover); color: #dbdee1; }
+    .channel-item.active { background: var(--bg-active); color: #fff; }
+    .voice-peers { padding-left: 24px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .voice-peer { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; font-size: 13px; color: #dbdee1; }
+    .voice-peer .mini-av { width: 22px; height: 22px; border-radius: 50%; background: #5865f2; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; overflow: hidden; border: 2px solid transparent; }
+    .voice-peer.speaking .mini-av { border-color: var(--green); box-shadow: 0 0 8px var(--green); }
+
+    /* Voice Connected Bar & User Bar */
+    .voice-bar { background: #1e2024; padding: 8px 12px; border-top: 1px solid var(--border); display: none; align-items: center; justify-content: space-between; }
+    .voice-bar.show { display: flex; }
+    .voice-bar-info { font-size: 12px; }
+    .voice-bar-info strong { color: var(--green); display: block; font-size: 13px; }
+    .user-bar { height: 56px; background: var(--bg-panel); padding: 0 10px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); }
+    .user-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; padding: 4px; border-radius: 6px; flex: 1; }
+    .user-bar-left:hover { background: var(--bg-hover); }
+    .user-bar-meta { min-width: 0; }
+    .user-bar-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user-bar-status { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user-controls { display: flex; gap: 2px; }
+    .ctrl-btn { width: 30px; height: 30px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 14px; }
+    .ctrl-btn:hover { background: var(--bg-active); color: #fff; }
+    .ctrl-btn.danger { color: var(--red); background: rgba(218,55,60,0.15); }
+
+    /* Avatar & Effects */
+    .av-wrap { position: relative; flex-shrink: 0; }
+    .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; overflow: hidden; object-fit: cover; }
+    .avatar.lg { width: 40px; height: 40px; }
+    .avatar.xl { width: 76px; height: 76px; font-size: 26px; border: 5px solid #18191c; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .status-dot { position: absolute; bottom: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg-panel); background: #80848e; }
+    .status-dot.online { background: var(--green); }
+    .status-dot.idle { background: var(--yellow); }
+    .status-dot.dnd { background: var(--red); }
+
+    /* Free Avatar Frame Effects */
+    .eff-neon { box-shadow: 0 0 0 2px #00f5d4, 0 0 12px #00f5d4; }
+    .eff-gold { box-shadow: 0 0 0 2px #fbbf24, 0 0 12px #f59e0b; }
+    .eff-sunset { box-shadow: 0 0 0 2px #fb7185, 0 0 12px #f97316; }
+    .eff-ice { box-shadow: 0 0 0 2px #7dd3fc, 0 0 12px #38bdf8; }
+
+    /* Main Chat Area */
+    .chat-area { flex: 1; background: var(--bg-chat); display: flex; flex-direction: column; min-width: 0; }
+    .chat-header { height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .chat-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .chat-title { font-weight: 700; font-size: 15px; white-space: nowrap; }
+    .chat-topic { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--border); padding-left: 10px; }
+    .messages-wrap { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .welcome-banner { padding: 20px 10px 12px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+    .welcome-banner h2 { font-size: 22px; margin-bottom: 4px; }
+    .welcome-banner p { color: var(--text-muted); font-size: 14px; }
+
+    .msg-row { display: flex; gap: 14px; padding: 4px 8px; border-radius: 6px; position: relative; }
+    .msg-row:hover { background: rgba(255,255,255,0.03); }
+    .msg-row:hover .msg-actions { display: flex; }
+    .msg-body { flex: 1; min-width: 0; }
+    .msg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
+    .msg-author { font-weight: 600; font-size: 15px; cursor: pointer; }
+    .msg-author:hover { text-decoration: underline; }
+    .role-pill { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid currentColor; }
+    .msg-time { font-size: 11px; color: var(--text-muted); }
+    .msg-text { font-size: 15px; line-height: 1.45; color: #dbdee1; word-wrap: break-word; white-space: pre-wrap; }
+    .msg-reply { font-size: 12px; color: var(--text-muted); border-left: 2px solid #4e5058; padding-left: 8px; margin-bottom: 4px; }
+    .msg-reactions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .react-chip { background: #2b2d31; border: 1px solid transparent; padding: 2px 8px; border-radius: 12px; font-size: 12px; display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+    .react-chip.mine { background: rgba(88,101,242,0.2); border-color: var(--accent); color: #fff; }
+    .msg-actions { display: none; position: absolute; top: -12px; right: 12px; background: #2b2d31; border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+    .msg-act-btn { padding: 4px 7px; font-size: 13px; border-radius: 4px; }
+    .msg-act-btn:hover { background: var(--bg-active); }
+
+    .typing-bar { height: 20px; padding: 0 18px; font-size: 12px; color: var(--text-muted); display: flex; align-items: center; }
+    .reply-banner { margin: 0 16px; background: #2b2d31; padding: 6px 12px; border-radius: 8px 8px 0 0; font-size: 12px; color: var(--text-muted); display: none; justify-content: space-between; align-items: center; }
+    .reply-banner.show { display: flex; }
+    .chat-input-box { padding: 0 16px 16px; }
+    .chat-form { background: var(--bg-input); border-radius: 8px; display: flex; align-items: center; padding: 4px 10px; gap: 8px; }
+    .chat-form input { flex: 1; background: transparent; border: none; padding: 9px 4px; font-size: 15px; }
+
+    /* Member List */
+    .member-sidebar { width: 240px; background: var(--bg-sidebar); border-left: 1px solid var(--border); overflow-y: auto; padding: 12px 8px; flex-shrink: 0; }
+    .member-group-title { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 8px 4px; }
+    .member-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+    .member-row:hover { background: var(--bg-hover); }
+    .member-row.offline { opacity: 0.45; }
+    .member-info { min-width: 0; }
+    .member-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .member-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Modals & Profile Popout */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.72); display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+    .overlay.show { display: flex; }
+    .modal { background: #2b2d31; border-radius: 12px; width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; box-shadow: 0 16px 40px rgba(0,0,0,0.6); border: 1px solid var(--border); }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 17px; }
+    .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn { padding: 9px 16px; border-radius: 6px; font-weight: 600; font-size: 14px; text-align: center; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: #3f4147; color: #fff; }
+    .btn-danger { background: var(--red); color: #fff; }
+
+    /* Profile Card Styling (Free Custom Themes!) */
+    .profile-card { border-radius: 12px; overflow: hidden; background: #18191c; border: 2px solid rgba(255,255,255,0.12); }
+    .profile-banner { height: 105px; background-size: cover; background-position: center; position: relative; }
+    .profile-card-inner { padding: 0 18px 18px; position: relative; }
+    .profile-av-pos { margin-top: -38px; margin-bottom: 8px; display: inline-block; }
+    .profile-card-box { background: rgba(0,0,0,0.45); backdrop-filter: blur(6px); border-radius: 8px; padding: 12px; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .roles-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+    .role-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; border-radius: 4px; background: rgba(255,255,255,0.08); }
+    .role-dot { width: 9px; height: 9px; border-radius: 50%; }
+
+    /* Auth Screen */
+    #authScreen { position: fixed; inset: 0; background: radial-gradient(circle at top, #2c3154, #18191c 65%); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 16px; }
+    .auth-box { background: #2b2d31; width: 100%; max-width: 400px; padding: 28px; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 14px; }
+    .auth-error { color: #f87171; font-size: 13px; min-height: 18px; }
+
+    /* Mobile Helpers */
+    .mobile-btn { display: none; }
+    @media (max-width: 900px) {
+      .member-sidebar { display: none; position: fixed; right: 0; top: 48px; bottom: 0; z-index: 50; }
+      .member-sidebar.mobile-open { display: block; }
+      .mobile-btn { display: flex; }
+    }
+    @media (max-width: 680px) {
+      .channel-sidebar { display: none; position: fixed; left: 72px; top: 0; bottom: 0; z-index: 50; }
+      .channel-sidebar.mobile-open { display: flex; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Auth Screen -->
+  <div id="authScreen">
+    <form class="auth-box" id="authForm">
+      <div style="text-align:center;">
+        <div class="server-icon" style="margin:0 auto 10px;">TC</div>
+        <h2 id="authTitle">Welcome to The Community</h2>
+        <p style="font-size:13px;color:var(--text-muted);margin-top:4px;">Single-server hub • Free profile themes & voice</p>
+      </div>
+      <div class="field">
+        <label>Username</label>
+        <input id="authUser" required placeholder="cooluser123" autocomplete="username" />
+      </div>
+      <div class="field" id="authDisplayWrap" style="display:none;">
+        <label>Display Name</label>
+        <input id="authDisplay" placeholder="Cool User" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="authPass" type="password" required placeholder="••••••" autocomplete="current-password" />
+      </div>
+      <div class="auth-error" id="authError"></div>
+      <button type="submit" class="btn btn-primary" id="authSubmitBtn">Log In</button>
+      <button type="button" id="authToggleBtn" style="font-size:13px;color:#8ea1e1;">Need an account? Register here</button>
+    </form>
+  </div>
+
+  <!-- Main App -->
+  <div id="app" style="display:none;">
+    <!-- Left Server Rail (Single Server Locked - NO Create Server Button) -->
+    <aside class="server-rail">
+      <div class="server-icon-wrap" title="The Community (Official Server)">
+        <div class="server-pill"></div>
+        <div class="server-icon" id="serverIcon">TC</div>
+      </div>
+      <div class="rail-divider"></div>
+      <div class="rail-note">Single<br>Server</div>
+    </aside>
+
+    <!-- Channel Sidebar -->
+    <aside class="channel-sidebar" id="channelSidebar">
+      <div class="server-header">
+        <span id="serverName">The Community</span>
+        <div class="header-actions" id="adminHeaderBtns"></div>
+      </div>
+      <div class="channels-scroll" id="channelsList"></div>
+
+      <!-- Active Voice Controls -->
+      <div class="voice-bar" id="voiceBar">
+        <div class="voice-bar-info">
+          <strong>Voice Connected</strong>
+          <span id="voiceChannelLabel" style="color:var(--text-muted);">Lounge</span>
+        </div>
+        <button class="icon-btn" id="leaveVoiceBtn" title="Disconnect Voice" style="color:var(--red);font-size:16px;">📞✕</button>
+      </div>
+
+      <!-- Bottom User Panel -->
+      <div class="user-bar">
+        <div class="user-bar-left" id="openMyProfileBtn" title="Click to customize profile">
+          <div class="av-wrap" id="meAvatarWrap"></div>
+          <div class="user-bar-meta">
+            <div class="user-bar-name" id="meDisplayName">User</div>
+            <div class="user-bar-status" id="meStatusText">Online</div>
+          </div>
+        </div>
+        <div class="user-controls">
+          <button class="ctrl-btn" id="muteBtn" title="Mute Microphone">🎤</button>
+          <button class="ctrl-btn" id="deafenBtn" title="Deafen Audio">🎧</button>
+          <button class="ctrl-btn" id="customizeBtn" title="Free Profile Customization">⚙️</button>
+          <button class="ctrl-btn" id="logoutBtn" title="Log Out">🚪</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="chat-area">
+      <header class="chat-header">
+        <div class="chat-header-left">
+          <button class="icon-btn mobile-btn" id="toggleChannelsMobile">☰</button>
+          <span id="activeChIcon" style="color:var(--text-muted);font-size:18px;">#</span>
+          <span class="chat-title" id="activeChName">general</span>
+          <span class="chat-topic" id="activeChTopic"></span>
+        </div>
+        <button class="icon-btn mobile-btn" id="toggleMembersMobile" title="Members">👥</button>
+      </header>
+
+      <div class="messages-wrap" id="messagesWrap"></div>
+      <div class="typing-bar" id="typingBar"></div>
+
+      <div class="reply-banner" id="replyBanner">
+        <span id="replyText">Replying to...</span>
+        <button id="cancelReplyBtn" style="font-weight:700;">✕</button>
+      </div>
+
+      <div class="chat-input-box">
+        <form class="chat-form" id="chatForm">
+          <input id="chatInput" placeholder="Message #general" autocomplete="off" />
+          <button type="submit" class="btn btn-primary" style="padding:6px 14px;">Send</button>
+        </form>
+      </div>
+    </main>
+
+    <!-- Right Member List -->
+    <aside class="member-sidebar" id="memberSidebar"></aside>
+  </div>
+
+  <!-- User Profile View / Role Assignment Modal -->
+  <div class="overlay" id="profileViewOverlay">
+    <div class="modal" style="max-width:420px;background:transparent;border:none;box-shadow:none;">
+      <div id="profileViewCard"></div>
+    </div>
+  </div>
+
+  <!-- Free Profile Customizer Modal -->
+  <div class="overlay" id="customizeOverlay">
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-header">
+        <span>✨ Free Profile Customizer (All Features Unlocked)</span>
+        <button class="icon-btn" onclick="closeModal('customizeOverlay')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="customPreviewWrap"></div>
+        <div class="row-2">
+          <div class="field"><label>Display Name</label><input id="custDisplayName" maxlength="32" /></div>
+          <div class="field"><label>Pronouns</label><input id="custPronouns" placeholder="he/him, they/them..." maxlength="32" /></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>Custom Status</label><input id="custStatus" placeholder="Chilling in voice..." maxlength="60" /></div>
+          <div class="field">
+            <label>Online Status</label>
+            <select id="custPresence">
+              <option value="online">🟢 Online</option>
+              <option value="idle">🌙 Idle</option>
+              <option value="dnd">⛔ Do Not Disturb</option>
+              <option value="invisible">👻 Invisible</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>About Me / Bio</label><textarea id="custBio" rows="2" maxlength="240" placeholder="Tell the community about yourself..."></textarea></div>
+        <div class="row-2">
+          <div class="field">
+            <label>Avatar (Upload Image or URL)</label>
+            <input id="custAvatarUrl" placeholder="https://... or upload below" />
+            <input type="file" id="custAvatarFile" accept="image/*" style="padding:5px;" />
+          </div>
+          <div class="field">
+            <label>Banner (Upload Image or URL)</label>
+            <input id="custBannerUrl" placeholder="https://... or upload below" />
+            <input type="file" id="custBannerFile" accept="image/*" style="padding:5px;" />
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label>Profile Theme Primary Color</label><input type="color" id="custThemePrimary" style="height:38px;padding:2px;width:100%;" /></div>
+          <div class="field"><label>Profile Theme Accent Color</label><input type="color" id="custThemeAccent" style="height:38px;padding:2px;width:100%;" /></div>
+        </div>
+        <div class="field">
+          <label>Free Avatar Frame Effect</label>
+          <select id="custEffect">
+            <option value="none">None</option>
+            <option value="neon">⚡ Neon Cyber Glow</option>
+            <option value="gold">👑 Gold Luxury Glow</option>
+            <option value="sunset">🌅 Sunset Aura</option>
+            <option value="ice">❄️ Frost Ice Glow</option>
+          </select>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button class="btn btn-secondary" onclick="closeModal('customizeOverlay')">Cancel</button>
+          <button class="btn btn-primary" id="saveProfileBtn">Save Customizations</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin: Role Manager Modal -->
+  <div class="overlay" id="rolesOverlay">
+    <div class="modal">
+      <div class="modal-header">
+        <span>🛡️ Server Roles Manager</span>
+        <button class="icon-btn" onclick="closeModal('rolesOverlay')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="rolesAdminList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <hr style="border-color:var(--border);" />
+        <h4 style="font-size:14px;">Create New Role</h4>
+        <div class="row-2">
+          <div class="field"><label>Role Name</label><input id="newRoleName" placeholder="e.g. Gamer, DJ, Artist" maxlength="24" /></div>
+          <div class="field"><label>Role Color</label><input type="color" id="newRoleColor" value="#38bdf8" style="height:38px;padding:2px;width:100%;" /></div>
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;">
+          <label><input type="checkbox" id="permManageMsgs" /> Delete Messages</label>
+          <label><input type="checkbox" id="permManageCh" /> Create Channels</label>
+          <label><input type="checkbox" id="permManageRoles" /> Manage Roles</label>
+        </div>
+        <button class="btn btn-primary" id="createRoleBtn">Create Role</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin: Create Channel Modal -->
+  <div class="overlay" id="channelOverlay">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-header">
+        <span>➕ Create Channel</span>
+        <button class="icon-btn" onclick="closeModal('channelOverlay')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>Channel Type</label>
+          <select id="newChType">
+            <option value="text"># Text Channel</option>
+            <option value="voice">🔊 Voice Channel</option>
+          </select>
+        </div>
+        <div class="field"><label>Channel Name</label><input id="newChName" placeholder="new-channel" maxlength="30" /></div>
+        <div class="field"><label>Topic (Optional)</label><input id="newChTopic" placeholder="What's this channel for?" maxlength="120" /></div>
+        <button class="btn btn-primary" id="createChannelBtn">Create Channel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Container for Remote WebRTC Audio Elements -->
+  <div id="audioPool" style="display:none;"></div>
+
+  <script>
+    // ---------- State ----------
+    let socket = null;
+    let token = localStorage.getItem('hub_token') || '';
+    let state = {
+      me: null,
+      serverInfo: {},
+      channels: [],
+      roles: [],
+      users: {},
+      messages: {},
+      onlineUserIds: [],
+      voiceState: {},
+      activeChannelId: 'general',
+      replyTo: null
+    };
+
+    // WebRTC Voice State
+    let localStream = null;
+    let currentVoiceChannelId = null;
+    let isMuted = false;
+    let isDeafened = false;
+    const peers = {}; // peerSocketId -> { pc, pendingCandidates: [] }
+    let audioCtx = null;
+    let speakingTimer = null;
+    let wasSpeaking = false;
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // ---------- Helpers ----------
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add('show'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+    function getHighestRole(user) {
+      if (!user || !user.roles) return null;
+      let best = null;
+      for (const rid of user.roles) {
+        const r = state.roles.find((x) => x.id === rid);
+        if (r && (!best || r.position > best.position)) best = r;
+      }
+      return best;
+    }
+
+    function hasPerm(perm) {
+      if (!state.me) return false;
+      if (state.me.roles.includes('owner')) return true;
+      return state.me.roles.some((rid) => {
+        const r = state.roles.find((x) => x.id === rid);
+        return r && r.permissions && r.permissions[perm];
+      });
+    }
+
+    function renderAvatarHTML(user, sizeClass = '', showStatus = true) {
+      const initials = (user.displayName || user.username || '?').slice(0, 2).toUpperCase();
+      const eff = user.avatarEffect && user.avatarEffect !== 'none' ? `eff-${user.avatarEffect}` : '';
+      const img = user.avatar ? `<img src="${esc(user.avatar)}" alt="" />` : esc(initials);
+      const isOnline = state.onlineUserIds.includes(user.id);
+      const dotClass = isOnline ? (user.presence || 'online') : 'offline';
+      const dot = showStatus ? `<span class="status-dot ${dotClass}"></span>` : '';
+      return `<div class="av-wrap"><div class="avatar ${sizeClass} ${eff}">${img}</div>${dot}</div>`;
+    }
+
+    function compressImage(file, maxW, maxH) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+            const w = Math.round(img.width * scale);
+            const h = Math.round(img.height * scale);
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // ---------- Auth Logic ----------
+    let isRegisterMode = false;
+    const authForm = document.getElementById('authForm');
+    document.getElementById('authToggleBtn').onclick = () => {
+      isRegisterMode = !isRegisterMode;
+      document.getElementById('authTitle').textContent = isRegisterMode ? 'Create Your Account' : 'Welcome to The Community';
+      document.getElementById('authSubmitBtn').textContent = isRegisterMode ? 'Register & Join' : 'Log In';
+      document.getElementById('authToggleBtn').textContent = isRegisterMode ? 'Already have an account? Log in' : 'Need an account? Register here';
+      document.getElementById('authDisplayWrap').style.display = isRegisterMode ? 'flex' : 'none';
+      document.getElementById('authError').textContent = '';
+    };
+
+    authForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('authError');
+      errEl.textContent = '';
+      const endpoint = isRegisterMode ? '/api/register' : '/api/login';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('authUser').value,
+            displayName: document.getElementById('authDisplay').value,
+            password: document.getElementById('authPass').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || 'Authentication failed';
+          return;
+        }
+        token = data.token;
+        localStorage.setItem('hub_token', token);
+        connectSocket();
+      } catch {
+        errEl.textContent = 'Cannot reach server.';
+      }
+    };
+
+    // ---------- Socket Connection ----------
+    function connectSocket() {
+      if (!token) return;
+      socket = io({ auth: { token } });
+
+      socket.on('connect_error', () => {
+        localStorage.removeItem('hub_token');
+        token = '';
+        document.getElementById('authScreen').style.display = 'flex';
+        document.getElementById('app').style.display = 'none';
+      });
+
+      socket.on('init', (data) => {
+        state = { ...state, ...data };
+        document.getElementById('authScreen').style.display = 'none';
+        document.getElementById('app').style.display = 'flex';
+        if (!state.channels.some((c) => c.id === state.activeChannelId && c.type === 'text')) {
+          const firstText = state.channels.find((c) => c.type === 'text');
+          if (firstText) state.activeChannelId = firstText.id;
+        }
+        renderAll();
+      });
+
+      socket.on('message:new', (msg) => {
+        if (!state.messages[msg.channelId]) state.messages[msg.channelId] = [];
+        state.messages[msg.channelId].push(msg);
+        if (msg.channelId === state.activeChannelId) renderMessages(true);
+      });
+
+      socket.on('message:deleted', ({ channelId, messageId }) => {
+        if (!state.messages[channelId]) return;
+        state.messages[channelId] = state.messages[channelId].filter((m) => m.id !== messageId);
+        if (channelId === state.activeChannelId) renderMessages(false);
+      });
+
+      socket.on('message:updated', (msg) => {
+        const list = state.messages[msg.channelId];
+        if (!list) return;
+        const idx = list.findIndex((m) => m.id === msg.id);
+        if (idx !== -1) list[idx] = msg;
+        if (msg.channelId === state.activeChannelId) renderMessages(false);
+      });
+
+      socket.on('typing:update', ({ channelId, users }) => {
+        if (channelId !== state.activeChannelId) return;
+        const others = users.filter((n) => n !== state.me.displayName);
+        document.getElementById('typingBar').textContent = others.length ? `${others.join(', ')} is typing...` : '';
+      });
+
+      socket.on('user:updated', (u) => {
+        state.users[u.id] = u;
+        if (state.me && u.id === state.me.id) state.me = u;
+        renderUserBar();
+        renderMembers();
+        renderMessages(false);
+        renderChannels();
+      });
+
+      socket.on('users:updated', (users) => {
+        state.users = users;
+        if (state.me && users[state.me.id]) state.me = users[state.me.id];
+        renderAll();
+      });
+
+      socket.on('users:online', (ids) => {
+        state.onlineUserIds = ids;
+        renderUserBar();
+        renderMembers();
+      });
+
+      socket.on('roles:updated', (roles) => {
+        state.roles = roles;
+        renderMembers();
+        renderMessages(false);
+        renderRolesManager();
+      });
+
+      socket.on('channels:updated', (channels) => {
+        state.channels = channels;
+        renderChannels();
+      });
+
+      // --- Voice Events ---
+      socket.on('voice:state', (vs) => {
+        state.voiceState = vs;
+        renderChannels();
+      });
+
+      socket.on('voice:existing-peers', async ({ peers: peerIds }) => {
+        for (const peerId of peerIds) {
+          await initiatePeerOffer(peerId);
+        }
+      });
+
+      socket.on('voice:signal', async ({ from, signal }) => {
+        await handleWebRTCSignal(from, signal);
+      });
+
+      socket.on('voice:peer-left', ({ socketId }) => {
+        closePeer(socketId);
+      });
+    }
+
+    if (token) connectSocket();
+
+    // ---------- Rendering ----------
+    function renderAll() {
+      document.getElementById('serverName').textContent = state.serverInfo.name || 'The Community';
+      document.getElementById('serverIcon').textContent = state.serverInfo.iconText || 'TC';
+      renderAdminButtons();
+      renderUserBar();
+      renderChannels();
+      renderChatHeader();
+      renderMessages(true);
+      renderMembers();
+    }
+
+    function renderAdminButtons() {
+      const wrap = document.getElementById('adminHeaderBtns');
+      wrap.innerHTML = '';
+      if (hasPerm('manageChannels')) {
+        const b = document.createElement('button');
+        b.className = 'icon-btn';
+        b.title = 'Create Channel';
+        b.textContent = '➕';
+        b.onclick = () => openModal('channelOverlay');
+        wrap.appendChild(b);
+      }
+      if (hasPerm('manageRoles')) {
+        const b = document.createElement('button');
+        b.className = 'icon-btn';
+        b.title = 'Manage Roles';
+        b.textContent = '🛡️';
+        b.onclick = () => { renderRolesManager(); openModal('rolesOverlay'); };
+        wrap.appendChild(b);
+      }
+    }
+
+    function renderUserBar() {
+      if (!state.me) return;
+      document.getElementById('meAvatarWrap').innerHTML = renderAvatarHTML(state.me, '', true);
+      document.getElementById('meDisplayName').textContent = state.me.displayName;
+      document.getElementById('meStatusText').textContent = state.me.customStatus || state.me.presence || 'online';
+    }
+
+    function renderChannels() {
+      const list = document.getElementById('channelsList');
+      list.innerHTML = '';
+
+      const textChs = state.channels.filter((c) => c.type === 'text');
+      const voiceChs = state.channels.filter((c) => c.type === 'voice');
+
+      const tTitle = document.createElement('div');
+      tTitle.className = 'cat-title';
+      tTitle.textContent = 'Text Channels';
+      list.appendChild(tTitle);
+
+      for (const ch of textChs) {
+        const item = document.createElement('div');
+        item.className = `channel-item ${ch.id === state.activeChannelId ? 'active' : ''}`;
+        item.innerHTML = `<span style="font-size:17px;">#</span><span>${esc(ch.name)}</span>`;
+        item.onclick = () => {
+          state.activeChannelId = ch.id;
+          document.getElementById('channelSidebar').classList.remove('mobile-open');
+          renderChannels();
+          renderChatHeader();
+          renderMessages(true);
+        };
+        list.appendChild(item);
+      }
+
+      const vTitle = document.createElement('div');
+      vTitle.className = 'cat-title';
+      vTitle.textContent = 'Voice Channels';
+      list.appendChild(vTitle);
+
+      for (const ch of voiceChs) {
+        const item = document.createElement('div');
+        item.className = `channel-item ${ch.id === currentVoiceChannelId ? 'active' : ''}`;
+        item.innerHTML = `<span>🔊</span><span>${esc(ch.name)}</span>`;
+        item.onclick = () => joinVoiceChannel(ch.id, ch.name);
+        list.appendChild(item);
+
+        const peersInCh = state.voiceState[ch.id] ? Object.values(state.voiceState[ch.id]) : [];
+        if (peersInCh.length > 0) {
+          const pWrap = document.createElement('div');
+          pWrap.className = 'voice-peers';
+          for (const p of peersInCh) {
+            const u = state.users[p.userId];
+            if (!u) continue;
+            const div = document.createElement('div');
+            div.className = `voice-peer ${p.speaking && !p.muted ? 'speaking' : ''}`;
+            const av = u.avatar ? `<img src="${esc(u.avatar)}" style="width:100%;height:100%;object-fit:cover;" />` : esc((u.displayName || '?').slice(0, 2).toUpperCase());
+            const icons = `${p.muted ? ' 🔇' : ''}${p.deafened ? ' 🔕' : ''}`;
+            div.innerHTML = `<div class="mini-av">${av}</div><span>${esc(u.displayName)}${icons}</span>`;
+            pWrap.appendChild(div);
+          }
+          list.appendChild(pWrap);
+        }
+      }
+    }
+
+    function renderChatHeader() {
+      const ch = state.channels.find((c) => c.id === state.activeChannelId);
+      if (!ch) return;
+      document.getElementById('activeChName').textContent = ch.name;
+      document.getElementById('activeChTopic').textContent = ch.topic || '';
+      document.getElementById('chatInput').placeholder = `Message #${ch.name}`;
+    }
+
+    function renderMessages(scrollBottom) {
+      const wrap = document.getElementById('messagesWrap');
+      const ch = state.channels.find((c) => c.id === state.activeChannelId);
+      const msgs = state.messages[state.activeChannelId] || [];
+
+      let html = `<div class="welcome-banner"><h2>Welcome to #${esc(ch ? ch.name : 'general')}!</h2><p>${esc(ch && ch.topic ? ch.topic : 'Start the conversation below.')}</p></div>`;
+
+      for (const m of msgs) {
+        const author = state.users[m.authorId] || { id: m.authorId, displayName: 'Unknown', username: 'unknown', roles: [] };
+        const topRole = getHighestRole(author);
+        const color = topRole ? topRole.color : '#f2f3f5';
+        const time = new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const canDel = state.me && (m.authorId === state.me.id || hasPerm('manageMessages'));
+
+        let replyHtml = '';
+        if (m.replyTo) {
+          replyHtml = `<div class="msg-reply">↩ Replying to <strong>${esc(m.replyTo.authorName)}</strong>: ${esc(m.replyTo.snippet)}</div>`;
+        }
+
+        let reactHtml = '';
+        const rEntries = Object.entries(m.reactions || {});
+        if (rEntries.length > 0) {
+          reactHtml = `<div class="msg-reactions">` + rEntries.map(([em, uids]) => {
+            const mine = state.me && uids.includes(state.me.id) ? 'mine' : '';
+            return `<button class="react-chip ${mine}" onclick="toggleReact('${esc(m.id)}','${esc(em)}')">${esc(em)} <span>${uids.length}</span></button>`;
+          }).join('') + `</div>`;
+        }
+
+        const roleBadge = topRole && topRole.id !== 'member'
+          ? `<span class="role-pill" style="color:${esc(topRole.color)};">${esc(topRole.name)}</span>`
+          : '';
+
+        html += `
+          <div class="msg-row">
+            <div onclick="openProfileCard('${esc(author.id)}')" style="cursor:pointer;">${renderAvatarHTML(author, 'lg', false)}</div>
+            <div class="msg-body">
+              ${replyHtml}
+              <div class="msg-head">
+                <span class="msg-author" style="color:${esc(color)};" onclick="openProfileCard('${esc(author.id)}')">${esc(author.displayName)}</span>
+                ${roleBadge}
+                <span class="msg-time">${esc(time)}</span>
+              </div>
+              <div class="msg-text">${esc(m.content)}</div>
+              ${reactHtml}
+            </div>
+            <div class="msg-actions">
+              <button class="msg-act-btn" onclick="toggleReact('${esc(m.id)}','👍')">👍</button>
+              <button class="msg-act-btn" onclick="toggleReact('${esc(m.id)}','❤️')">❤️</button>
+              <button class="msg-act-btn" onclick="toggleReact('${esc(m.id)}','😂')">😂</button>
+              <button class="msg-act-btn" onclick="toggleReact('${esc(m.id)}','🔥')">🔥</button>
+              <button class="msg-act-btn" onclick="startReply('${esc(m.id)}')" title="Reply">↩</button>
+              ${canDel ? `<button class="msg-act-btn" onclick="deleteMsg('${esc(m.id)}')" title="Delete" style="color:var(--red);">🗑</button>` : ''}
+            </div>
+          </div>`;
+      }
+
+      wrap.innerHTML = html;
+      if (scrollBottom) wrap.scrollTop = wrap.scrollHeight;
+    }
+
+    function renderMembers() {
+      const sb = document.getElementById('memberSidebar');
+      sb.innerHTML = '';
+
+      const allUsers = Object.values(state.users);
+      const onlineSet = new Set(state.onlineUserIds);
+      const groups = new Map();
+
+      for (const r of state.roles) groups.set(r.id, { title: r.name, users: [] });
+      groups.set('_offline', { title: 'Offline', users: [] });
+
+      for (const u of allUsers) {
+        if (!onlineSet.has(u.id)) {
+          groups.get('_offline').users.push(u);
+        } else {
+          const top = getHighestRole(u);
+          const key = top && groups.has(top.id) ? top.id : 'member';
+          if (groups.has(key)) groups.get(key).users.push(u);
+          else groups.get('_offline').users.push(u);
+        }
+      }
+
+      for (const [key, g] of groups.entries()) {
+        if (g.users.length === 0) continue;
+        const t = document.createElement('div');
+        t.className = 'member-group-title';
+        t.textContent = `${g.title} — ${g.users.length}`;
+        sb.appendChild(t);
+
+        for (const u of g.users) {
+          const top = getHighestRole(u);
+          const row = document.createElement('div');
+          row.className = `member-row ${key === '_offline' ? 'offline' : ''}`;
+          row.onclick = () => openProfileCard(u.id);
+          row.innerHTML = `
+            ${renderAvatarHTML(u, '', true)}
+            <div class="member-info">
+              <div class="member-name" style="color:${esc(top ? top.color : '#f2f3f5')};">${esc(u.displayName)}</div>
+              ${u.customStatus ? `<div class="member-sub">${esc(u.customStatus)}</div>` : ''}
+            </div>`;
+          sb.appendChild(row);
+        }
+      }
+    }
+
+    // ---------- Chat Actions ----------
+    const chatInput = document.getElementById('chatInput');
+    let typingTimeout = null;
+    chatInput.addEventListener('input', () => {
+      socket.emit('typing:start', { channelId: state.activeChannelId });
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => socket.emit('typing:stop', { channelId: state.activeChannelId }), 1500);
+    });
+
+    document.getElementById('chatForm').onsubmit = (e) => {
+      e.preventDefault();
+      const val = chatInput.value.trim();
+      if (!val) return;
+      socket.emit('message:send', {
+        channelId: state.activeChannelId,
+        content: val,
+        replyTo: state.replyTo
+      });
+      chatInput.value = '';
+      clearReply();
+      socket.emit('typing:stop', { channelId: state.activeChannelId });
+    };
+
+    window.toggleReact = (messageId, emoji) => {
+      socket.emit('message:react', { channelId: state.activeChannelId, messageId, emoji });
+    };
+
+    window.deleteMsg = (messageId) => {
+      socket.emit('message:delete', { channelId: state.activeChannelId, messageId });
+    };
+
+    window.startReply = (messageId) => {
+      const list = state.messages[state.activeChannelId] || [];
+      const m = list.find((x) => x.id === messageId);
+      if (!m) return;
+      const author = state.users[m.authorId];
+      state.replyTo = {
+        id: m.id,
+        authorName: author ? author.displayName : 'Unknown',
+        snippet: m.content.slice(0, 60)
+      };
+      document.getElementById('replyText').textContent = `Replying to ${state.replyTo.authorName}: ${state.replyTo.snippet}`;
+      document.getElementById('replyBanner').classList.add('show');
+      chatInput.focus();
+    };
+
+    function clearReply() {
+      state.replyTo = null;
+      document.getElementById('replyBanner').classList.remove('show');
+    }
+    document.getElementById('cancelReplyBtn').onclick = clearReply;
+
+    // ---------- Profile Card & Role Assignment ----------
+    function buildProfileCardHTML(u, includeRoleEditor = false) {
+      const primary = u.themePrimary || '#23272a';
+      const accent = u.themeAccent || '#5865f2';
+      const bannerBg = u.banner
+        ? `background-image:url('${esc(u.banner)}')`
+        : `background:${esc(u.bannerColor || accent)}`;
+
+      const roleBadges = (u.roles || []).map((rid) => {
+        const r = state.roles.find((x) => x.id === rid);
+        if (!r) return '';
+        return `<span class="role-badge"><span class="role-dot" style="background:${esc(r.color)}"></span>${esc(r.name)}</span>`;
+      }).join('');
+
+      let roleEditorHtml = '';
+      if (includeRoleEditor && hasPerm('manageRoles')) {
+        const checks = state.roles.filter((r) => r.id !== 'owner' && r.id !== 'member').map((r) => {
+          const checked = u.roles.includes(r.id) ? 'checked' : '';
+          return `<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin-right:10px;">
+            <input type="checkbox" class="assign-role-cb" value="${esc(r.id)}" ${checked} />
+            <span style="color:${esc(r.color)};font-weight:600;">${esc(r.name)}</span>
+          </label>`;
+        }).join('');
+        if (checks) {
+          roleEditorHtml = `
+            <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:8px;margin-top:4px;">
+              <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">ADMIN: ASSIGN ROLES</div>
+              <div>${checks}</div>
+              <button class="btn btn-primary" style="margin-top:8px;padding:5px 12px;font-size:12px;" onclick="saveUserRoles('${esc(u.id)}')">Update Roles</button>
+            </div>`;
+        }
+      }
+
+      return `
+        <div class="profile-card" style="background:linear-gradient(180deg, ${esc(primary)}, ${esc(accent)});">
+          <div class="profile-banner" style="${bannerBg}">
+            ${includeRoleEditor ? `<button class="icon-btn" onclick="closeModal('profileViewOverlay')" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,0.5);color:#fff;">✕</button>` : ''}
+          </div>
+          <div class="profile-card-inner">
+            <div class="profile-av-pos">${renderAvatarHTML(u, 'xl', true)}</div>
+            <div style="font-size:20px;font-weight:800;">${esc(u.displayName)}</div>
+            <div style="font-size:13px;opacity:0.85;">@${esc(u.username)} ${u.pronouns ? `• ${esc(u.pronouns)}` : ''}</div>
+            ${u.customStatus ? `<div style="font-size:13px;margin-top:4px;">💬 ${esc(u.customStatus)}</div>` : ''}
+            <div class="profile-card-box">
+              ${u.bio ? `<div><div style="font-size:11px;font-weight:700;opacity:0.7;">ABOUT ME</div><div style="font-size:13px;margin-top:2px;">${esc(u.bio)}</div></div>` : ''}
+              <div>
+                <div style="font-size:11px;font-weight:700;opacity:0.7;margin-bottom:5px;">ROLES</div>
+                <div class="roles-wrap">${roleBadges}</div>
+              </div>
+              ${roleEditorHtml}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    window.openProfileCard = (userId) => {
+      const u = state.users[userId];
+      if (!u) return;
+      document.getElementById('profileViewCard').innerHTML = buildProfileCardHTML(u, true);
+      openModal('profileViewOverlay');
+    };
+
+    window.saveUserRoles = (targetUserId) => {
+      const checked = Array.from(document.querySelectorAll('.assign-role-cb:checked')).map((el) => el.value);
+      const target = state.users[targetUserId];
+      if (target && target.roles.includes('owner')) checked.push('owner');
+      checked.push('member');
+      socket.emit('user:set-roles', { targetUserId, roles: checked });
+      closeModal('profileViewOverlay');
+    };
+
+    // ---------- Free Profile Customizer ----------
+    let draftAvatar = '';
+    let draftBanner = '';
+
+    function openCustomizer() {
+      if (!state.me) return;
+      const u = state.me;
+      draftAvatar = u.avatar || '';
+      draftBanner = u.banner || '';
+      document.getElementById('custDisplayName').value = u.displayName || '';
+      document.getElementById('custPronouns').value = u.pronouns || '';
+      document.getElementById('custStatus').value = u.customStatus || '';
+      document.getElementById('custPresence').value = u.presence || 'online';
+      document.getElementById('custBio').value = u.bio || '';
+      document.getElementById('custAvatarUrl').value = draftAvatar.startsWith('data:') ? '' : draftAvatar;
+      document.getElementById('custBannerUrl').value = draftBanner.startsWith('data:') ? '' : draftBanner;
+      document.getElementById('custThemePrimary').value = u.themePrimary || '#23272a';
+      document.getElementById('custThemeAccent').value = u.themeAccent || '#5865f2';
+      document.getElementById('custEffect').value = u.avatarEffect || 'none';
+      refreshCustomPreview();
+      openModal('customizeOverlay');
+    }
+
+    function refreshCustomPreview() {
+      if (!state.me) return;
+      const previewUser = {
+        ...state.me,
+        displayName: document.getElementById('custDisplayName').value || state.me.username,
+        pronouns: document.getElementById('custPronouns').value,
+        customStatus: document.getElementById('custStatus').value,
+        presence: document.getElementById('custPresence').value,
+        bio: document.getElementById('custBio').value,
+        avatar: document.getElementById('custAvatarUrl').value || draftAvatar,
+        banner: document.getElementById('custBannerUrl').value || draftBanner,
+        themePrimary: document.getElementById('custThemePrimary').value,
+        themeAccent: document.getElementById('custThemeAccent').value,
+        avatarEffect: document.getElementById('custEffect').value
+      };
+      document.getElementById('customPreviewWrap').innerHTML = buildProfileCardHTML(previewUser, false);
+    }
+
+    ['custDisplayName', 'custPronouns', 'custStatus', 'custPresence', 'custBio', 'custAvatarUrl', 'custBannerUrl', 'custThemePrimary', 'custThemeAccent', 'custEffect'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', refreshCustomPreview);
+    });
+
+    document.getElementById('custAvatarFile').onchange = async (e) => {
+      if (e.target.files[0]) {
+        draftAvatar = await compressImage(e.target.files[0], 256, 256);
+        document.getElementById('custAvatarUrl').value = '';
+        refreshCustomPreview();
+      }
+    };
+
+    document.getElementById('custBannerFile').onchange = async (e) => {
+      if (e.target.files[0]) {
+        draftBanner = await compressImage(e.target.files[0], 640, 220);
+        document.getElementById('custBannerUrl').value = '';
+        refreshCustomPreview();
+      }
+    };
+
+    document.getElementById('saveProfileBtn').onclick = () => {
+      socket.emit('profile:update', {
+        displayName: document.getElementById('custDisplayName').value,
+        pronouns: document.getElementById('custPronouns').value,
+        customStatus: document.getElementById('custStatus').value,
+        presence: document.getElementById('custPresence').value,
+        bio: document.getElementById('custBio').value,
+        avatar: document.getElementById('custAvatarUrl').value || draftAvatar,
+        banner: document.getElementById('custBannerUrl').value || draftBanner,
+        themePrimary: document.getElementById('custThemePrimary').value,
+        themeAccent: document.getElementById('custThemeAccent').value,
+        avatarEffect: document.getElementById('custEffect').value
+      });
+      closeModal('customizeOverlay');
+    };
+
+    document.getElementById('customizeBtn').onclick = openCustomizer;
+    document.getElementById('openMyProfileBtn').onclick = openCustomizer;
+
+    // ---------- Admin: Roles & Channels ----------
+    function renderRolesManager() {
+      const wrap = document.getElementById('rolesAdminList');
+      wrap.innerHTML = '';
+      for (const r of state.roles) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;background:#1e1f22;padding:8px 12px;border-radius:6px;';
+        const protectedRole = ['owner', 'member'].includes(r.id);
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="role-dot" style="background:${esc(r.color)};"></span>
+            <strong style="color:${esc(r.color)};">${esc(r.name)}</strong>
+          </div>
+          ${protectedRole ? '<span style="font-size:11px;color:var(--text-muted);">Default</span>' : `<button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteRole('${esc(r.id)}')">Delete</button>`}`;
+        wrap.appendChild(row);
+      }
+    }
+
+    window.deleteRole = (roleId) => socket.emit('role:delete', { roleId });
+
+    document.getElementById('createRoleBtn').onclick = () => {
+      const name = document.getElementById('newRoleName').value.trim();
+      if (!name) return;
+      socket.emit('role:create', {
+        name,
+        color: document.getElementById('newRoleColor').value,
+        permissions: {
+          manageMessages: document.getElementById('permManageMsgs').checked,
+          manageChannels: document.getElementById('permManageCh').checked,
+          manageRoles: document.getElementById('permManageRoles').checked
+        }
+      });
+      document.getElementById('newRoleName').value = '';
+    };
+
+    document.getElementById('createChannelBtn').onclick = () => {
+      const name = document.getElementById('newChName').value.trim();
+      if (!name) return;
+      socket.emit('channel:create', {
+        type: document.getElementById('newChType').value,
+        name,
+        topic: document.getElementById('newChTopic').value
+      });
+      document.getElementById('newChName').value = '';
+      document.getElementById('newChTopic').value = '';
+      closeModal('channelOverlay');
+    };
+
+    // ---------- Voice Channels (WebRTC Mesh) ----------
+    async function joinVoiceChannel(channelId, channelName) {
+      if (currentVoiceChannelId === channelId) return;
+      if (currentVoiceChannelId) leaveVoiceChannel();
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        alert('Microphone access is required for Voice Channels (browsers also require HTTPS or localhost).');
+        return;
+      }
+
+      currentVoiceChannelId = channelId;
+      document.getElementById('voiceChannelLabel').textContent = channelName;
+      document.getElementById('voiceBar').classList.add('show');
+      applyAudioFlags();
+      startSpeakingMonitor();
+      socket.emit('voice:join', { channelId });
+    }
+
+    function leaveVoiceChannel() {
+      if (!currentVoiceChannelId) return;
+      socket.emit('voice:leave');
+      currentVoiceChannelId = null;
+      document.getElementById('voiceBar').classList.remove('show');
+      for (const sid of Object.keys(peers)) closePeer(sid);
+      if (localStream) {
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+      }
+      if (speakingTimer) clearInterval(speakingTimer);
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      wasSpeaking = false;
+      renderChannels();
+    }
+
+    function createPeerConnection(peerSocketId) {
+      if (peers[peerSocketId]) return peers[peerSocketId];
+      const pc = new RTCPeerConnection(rtcConfig);
+      const entry = { pc, pendingCandidates: [] };
+      peers[peerSocketId] = entry;
+
+      if (localStream) {
+        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+      }
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          socket.emit('voice:signal', { to: peerSocketId, signal: { type: 'candidate', candidate: e.candidate } });
+        }
+      };
+
+      pc.ontrack = (e) => {
+        let audio = document.getElementById('audio_' + peerSocketId);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.id = 'audio_' + peerSocketId;
+          audio.autoplay = true;
+          document.getElementById('audioPool').appendChild(audio);
+        }
+        audio.srcObject = e.streams[0];
+        audio.muted = isDeafened;
+      };
+
+      return entry;
+    }
+
+    async function initiatePeerOffer(peerSocketId) {
+      const { pc } = createPeerConnection(peerSocketId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('voice:signal', { to: peerSocketId, signal: { type: 'offer', sdp: offer } });
+    }
+
+    async function handleWebRTCSignal(fromSocketId, signal) {
+      if (!localStream) return;
+      const entry = createPeerConnection(fromSocketId);
+      const pc = entry.pc;
+
+      if (signal.type === 'offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        for (const c of entry.pendingCandidates) await pc.addIceCandidate(new RTCIceCandidate(c));
+        entry.pendingCandidates = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('voice:signal', { to: fromSocketId, signal: { type: 'answer', sdp: answer } });
+      } else if (signal.type === 'answer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        for (const c of entry.pendingCandidates) await pc.addIceCandidate(new RTCIceCandidate(c));
+        entry.pendingCandidates = [];
+      } else if (signal.type === 'candidate' && signal.candidate) {
+        if (pc.remoteDescription) {
+          await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        } else {
+          entry.pendingCandidates.push(signal.candidate);
+        }
+      }
+    }
+
+    function closePeer(peerSocketId) {
+      if (peers[peerSocketId]) {
+        peers[peerSocketId].pc.close();
+        delete peers[peerSocketId];
+      }
+      const audio = document.getElementById('audio_' + peerSocketId);
+      if (audio) audio.remove();
+    }
+
+    function startSpeakingMonitor() {
+      if (!localStream) return;
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+      const src = audioCtx.createMediaStreamSource(localStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      speakingTimer = setInterval(() => {
+        if (isMuted || isDeafened) {
+          if (wasSpeaking) { wasSpeaking = false; socket.emit('voice:status', { speaking: false }); }
+          return;
+        }
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / data.length;
+        const speaking = avg > 14;
+        if (speaking !== wasSpeaking) {
+          wasSpeaking = speaking;
+          socket.emit('voice:status', { speaking });
+        }
+      }, 140);
+    }
+
+    function applyAudioFlags() {
+      if (localStream) {
+        localStream.getAudioTracks().forEach((t) => { t.enabled = !(isMuted || isDeafened); });
+      }
+      document.querySelectorAll('#audioPool audio').forEach((el) => { el.muted = isDeafened; });
+      document.getElementById('muteBtn').classList.toggle('danger', isMuted || isDeafened);
+      document.getElementById('deafenBtn').classList.toggle('danger', isDeafened);
+      if (currentVoiceChannelId) {
+        socket.emit('voice:status', { muted: isMuted || isDeafened, deafened: isDeafened });
+      }
+    }
+
+    document.getElementById('leaveVoiceBtn').onclick = leaveVoiceChannel;
+    document.getElementById('muteBtn').onclick = () => { isMuted = !isMuted; applyAudioFlags(); };
+    document.getElementById('deafenBtn').onclick = () => { isDeafened = !isDeafened; applyAudioFlags(); };
+
+    // ---------- Mobile Toggles & Logout ----------
+    document.getElementById('toggleChannelsMobile').onclick = () => {
+      document.getElementById('channelSidebar').classList.toggle('mobile-open');
+    };
+    document.getElementById('toggleMembersMobile').onclick = () => {
+      document.getElementById('memberSidebar').classList.toggle('mobile-open');
+    };
+    document.getElementById('logoutBtn').onclick = () => {
+      leaveVoiceChannel();
+      localStorage.removeItem('hub_token');
+      location.reload();
+    };
+  </script>
+</body>
+</html>
